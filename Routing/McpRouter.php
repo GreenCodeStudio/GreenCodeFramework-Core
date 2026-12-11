@@ -101,16 +101,20 @@ class McpRouter extends Router
                 foreach ($controller->methods as $method) {
                     foreach ($method->annotations as $annotation) {
                         if ($annotation instanceof \ApiEndpointAnnotation || $annotation instanceof \ApiEndpoint) {
+                            $properties = FunQuery::create($annotation->parameters)->map(fn($x) => [
+                                'type' => 'string',
+                                'description' => $x['name'].': '.$x['description'] ?? '',
+                            ])->toArray();
+                            if ($annotation->requestBody) {
+                                $properties[] = $this->openApiToMcpSchema($annotation->requestBody['content']['application/json']['schema']);
+                            }
                             $tools[] = [
                                 "name" => $controller->name.'/'.$method->name,
                                 "title" => $controller->name.'/'.$method->name,
                                 "description" => $annotation->description ?? "",
                                 "inputSchema" => [
                                     'type' => 'object',
-                                    'properties' => (object)FunQuery::create($annotation->parameters)->map(fn($x) => [
-                                        'type' => 'string',
-                                        'description' => $x['name'].': '.$x['description'] ?? '',
-                                    ])->toArray(),
+                                    'properties' => (object)$properties,
                                 ],
 //                                "annotations" => [
 //                                    "readOnlyHint" => true,
@@ -153,6 +157,30 @@ class McpRouter extends Router
             ];
         } else {
             throw new NotFoundException();
+        }
+    }
+
+    private function openApiToMcpSchema(array $obj)
+    {
+        if ($obj['type'] == 'object') {
+            $properties = [];
+            foreach ($obj['properties'] as $key => $value) {
+                $properties[$key] = $this->openApiToMcpSchema($value);
+            }
+            return [
+                'type' => 'object',
+                'properties' => (object)$properties,
+            ];
+        } else if ($obj['type'] == 'array') {
+            return [
+                'type' => 'array',
+                'items' => $this->openApiToMcpSchema($obj['items']),
+            ];
+        } else {
+            return [
+                'type' => $obj['type'],
+                'description' => $obj['description'] ?? '',
+            ];
         }
     }
 
