@@ -3,10 +3,12 @@
 namespace Core\Routing;
 
 use Authorization\Authorization;
+use Authorization\Exceptions\NoPermissionException;
 use Authorization\Exceptions\UnauthorizedException;
 use Core\Exceptions\NotFoundException;
 use ExternalApplication\Repository\ExternalApplicationRepository;
 use mindplay\annotations\Annotations;
+use MKrawczyk\FunQuery\FunQuery;
 
 class McpRouter extends Router
 {
@@ -33,6 +35,24 @@ class McpRouter extends Router
                 $this->responses[] = [
                     'jsonrpc' => '2.0',
                     'result' => $result,
+                    'id' => $request->id ?? null
+                ];
+            } catch (UnauthorizedException $ex) {
+                $this->responses[] = [
+                    'jsonrpc' => '2.0',
+                    'error' => [
+                        'code' => 1001,
+                        'message' => 'Unauthorized'
+                    ],
+                    'id' => $request->id ?? null
+                ];
+            } catch (NoPermissionException $ex) {
+                $this->responses[] = [
+                    'jsonrpc' => '2.0',
+                    'error' => [
+                        'code' => 1001,
+                        'message' => 'No permissions for this action on this resource'
+                    ],
                     'id' => $request->id ?? null
                 ];
             } catch (\Throwable $ex) {
@@ -87,8 +107,10 @@ class McpRouter extends Router
                                 "description" => $annotation->description ?? "",
                                 "inputSchema" => [
                                     'type' => 'object',
-                                    'properties' => (object)[
-                                    ]
+                                    'properties' => (object)FunQuery::create($annotation->parameters)->map(fn($x) => [
+                                        'type' => 'string',
+                                        'description' => $x['name'].': '.$x['description'] ?? '',
+                                    ])->toArray(),
                                 ],
 //                                "annotations" => [
 //                                    "readOnlyHint" => true,
@@ -110,7 +132,7 @@ class McpRouter extends Router
         } else if ($method == 'tools/call') {
             self::initAnnotationsCache();
             [$this->controllerName, $this->methodName] = explode('/', $params->name);
-            $this->args = [];
+            $this->args = (array)$params->arguments;
             $this->prepareController();
             $this->prepareMethod();
             $methodReflection = new \ReflectionMethod($this->controller, $this->methodName);
