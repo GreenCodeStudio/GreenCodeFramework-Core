@@ -2,10 +2,15 @@
 
 namespace Core\Routing;
 
+use Authorization\Authorization;
+use Authorization\Exceptions\UnauthorizedException;
 use Core\Exceptions\NotFoundException;
+use ExternalApplication\Repository\ExternalApplicationRepository;
+use mindplay\annotations\Annotations;
 
 class McpRouter extends Router
 {
+    private bool $allowNotLogged;
     private $responses = [];
 
     public function findController()
@@ -103,31 +108,58 @@ class McpRouter extends Router
                 "tools" => $tools
             ];
         } else if ($method == 'tools/call') {
+            self::initAnnotationsCache();
             [$this->controllerName, $this->methodName] = explode('/', $params->name);
-            $this->args=[];
+            $this->args = [];
             $this->prepareController();
             $this->prepareMethod();
+            $methodReflection = new \ReflectionMethod($this->controller, $this->methodName);
+            $annotations = Annotations::ofMethod($this->controller, $this->methodName);
+            $attributes = $methodReflection->getAttributes();
+            $annotation = null;
+            foreach ([...$attributes, ...$annotations] as $x) {
+                if ($x instanceof \ApiEndpointAnnotation || $x instanceof \ApiEndpoint) {
+                    $annotation = $x;
+                }
+            }
+            $this->allowNotLogged = $annotation?->allowNotLogged ?? false;
             $this->runMethod();
             return [
                 "resultType" => "complete",
                 "content" => [],
-                "structuredContent" => [
-                    "notebooks" => [
-                        [
-                            "name" => "notebook1",
-                            "title" => "Notebook 1",
-                            "description" => "This is notebook 1"
-                        ],
-                        [
-                            "name" => "notebook2",
-                            "title" => "Notebook 2",
-                            "description" => "This is notebook 2"
-                        ]
-                    ]
-                ]
+                "structuredContent" => $this->returned
             ];
         } else {
             throw new NotFoundException();
+        }
+    }
+
+    protected function runMethod()
+    {
+        $application = $this->getApplication();
+
+        if (empty($application) && !$this->allowNotLogged) {
+            throw new UnauthorizedException();
+        }
+        if ($application) {
+            Authorization::loginAsApp($application);
+        }
+        parent::runMethod();
+    }
+
+    private function getApplication()
+    {
+        if (!class_exists(ExternalApplicationRepository::class))
+            return throw new \Exception('ExternalApplicationRepository not installed');
+        return (new ExternalApplicationRepository())->getByToken($this->getBearerToken());
+    }
+
+    private function getBearerToken()
+    {
+        if (!empty($_GET['authorization'])) {
+            return $_GET['authorization'];
+        } else {
+            return str_replace('Bearer ', '', $_SERVER['HTTP_AUTHORIZATION']);
         }
     }
 }

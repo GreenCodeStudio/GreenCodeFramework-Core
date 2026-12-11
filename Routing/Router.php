@@ -37,21 +37,21 @@ class Router
         header('x-version: '.($_ENV['VERSION'] ?? '-'));
         header('Accept-CH: Sec-CH-UA, Sec-CH-UA-Model, Sec-CH-DPR, Sec-CH-Prefers-Color-Scheme, Sec-CH-UA-Arch, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Mobile, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version, Sec-CH-UA-Bitness, Sec-CH-UA-Form-Factors, Sec-CH-UA-WoW64, Sec-CH-Viewport-Height, Sec-CH-Viewport-Width, Sec-CH-Width, Sec-Purpose');
         $router = self::getHttpRouter($url);
-        if($router instanceof StandardRouter || $router instanceof StandardJsonRouter) {
-            $fullUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
+        if ($router instanceof StandardRouter || $router instanceof StandardJsonRouter) {
+            $fullUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http")."://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
             Log::PageOpen($fullUrl);
         }
         try {
             $router->url = $url;
             $router->findController();
             $router->invoke();
-            EventDispatcher::dispatch("Core","routeInvoked",(object)[
-                'controllerType'=>$router->controllerType,
+            EventDispatcher::dispatch("Core", "routeInvoked", (object)[
+                'controllerType' => $router->controllerType,
                 'userAgent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
                 'ipAddress' => $_SERVER['REMOTE_ADDR'] ?? '',
                 'url' => ($_SERVER['REQUEST_SCHEME'] ?? 'http').'://'.($_SERVER['HTTP_HOST'] ?? '(unknown)').($_SERVER['REQUEST_URI'] ?? ''),
-                'pageOpenIdentifier'=>$router->controller?->initInfo?->pageOpenIdentifier??null,
-                'headers'=> getallheaders()
+                'pageOpenIdentifier' => $router->controller?->initInfo?->pageOpenIdentifier ?? null,
+                'headers' => getallheaders()
             ]);
         } catch (\Throwable $ex) {
             $router->sendBackException($ex);
@@ -63,13 +63,15 @@ class Router
 
     public static function getHttpRouter(string $url): Router
     {
-        if (substr($url, 0, 5) === '/api/') {
+        preg_match('/[^?#]*/', $url, $matches);
+        $path = $matches[0];
+        if (substr($path, 0, 5) === '/api/') {
             return new ApiRouter();
-        } else if (substr($url, 0, 6) === '/ajax/') {
+        } else if (substr($path, 0, 6) === '/ajax/') {
             return new AjaxRouter();
-        }else if (substr($url, 0, 13) === '/.well-known/') {
+        } else if (substr($path, 0, 13) === '/.well-known/') {
             return new WellKnownRouter();
-        }else if ($url=='/mcp') {
+        } else if ($path == '/mcp' || substr($path, 0, 5) == '/mcp/') {
             return new McpRouter();
         } else {
             setDumpDebugType('text', false);
@@ -90,6 +92,7 @@ class Router
         if (!empty($debug))
             dump($debug);
     }
+
     protected function invokeVerbose()
     {
         $this->runMethod();
@@ -185,7 +188,7 @@ class Router
 
     public static function routeConsole($controllerName, $methodName, $args, bool $verbose = false)
     {
-        if($verbose){
+        if ($verbose) {
             global $debugImmediate;
             $debugImmediate = true;
         }
@@ -195,7 +198,7 @@ class Router
             $router->methodName = $methodName;
             $router->args = $args;
             $router->findController();
-            if($verbose)
+            if ($verbose)
                 $router->invokeVerbose();
             else
                 $router->invoke();
@@ -297,14 +300,14 @@ class Router
         $this->methodName = preg_replace('/[^a-zA-Z0-9_]/', '', $methodName);
     }
 
-    protected function exceptionToArray(\Throwable $exception, ?bool $enhanced=null)
+    protected function exceptionToArray(\Throwable $exception, ?bool $enhanced = null)
     {
         $ret = ['type' => get_class($exception), 'message' => $exception->getMessage(), 'code' => $exception->getCode()];
         if ($exception instanceof IJsonSerializable) {
             $ret = array_merge($ret, $exception->toJsonableObject());
         }
-        if($enhanced===null){
-            $enhanced=$_ENV['debug'] == 'true';
+        if ($enhanced === null) {
+            $enhanced = $_ENV['debug'] == 'true';
         }
         if ($enhanced) {
             $stack = [['file' => $exception->getFile(), 'line' => $exception->getLine()]];
@@ -331,6 +334,7 @@ class Router
         }
         $this->controller->preAction();
     }
+
     protected function prepareDefaultErrorController()
     {
         $this->controllerClassName = "\\Core\\DefaultErrorController";

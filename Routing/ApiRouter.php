@@ -12,7 +12,7 @@ use ExternalApplication\Repository\ExternalApplicationRepository;
 class ApiRouter extends Router
 {
 
-    private mixed $allowNotLogged;
+    private bool $allowNotLogged;
 
     public function __construct()
     {
